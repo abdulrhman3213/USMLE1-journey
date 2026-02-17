@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>USMLE Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
+        body { font-family: 'Cairo', sans-serif; -webkit-tap-highlight-color: transparent; }
+    </style>
+</head>
+<body class="bg-slate-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useMemo } = React;
+
+        const App = () => {
+            // --- إعدادات التواريخ ---
+            const startDate = new Date('2026-02-18');
+            const targetDate = new Date('2026-09-15');
+            const moduleDays = 63;
+
+            // --- تحميل البيانات من المتصفح ---
+            const [userStats, setUserStats] = useState(() => {
+                const saved = localStorage.getItem('usmle_stats_v3');
+                return saved ? JSON.parse(saved) : { xp: 0, level: 1, streak: 0, pagesRead: 0, totalUWDone: 0 };
+            });
+
+            const [dailyTasks, setDailyTasks] = useState(() => {
+                const saved = localStorage.getItem('usmle_tasks_v3');
+                return saved ? JSON.parse(saved) : [
+                    { id: 1, category: 'USMLE', title: 'USMLE Base Block 1', goal: '6 صفحات', completed: false, xp: 80 },
+                    { id: 2, category: 'USMLE', title: 'USMLE Base Block 2', goal: '6 صفحات', completed: false, xp: 80 },
+                    { id: 3, category: 'USMLE', title: 'مراجعة USMLE أمس', goal: '40 دقيقة', completed: false, xp: 40 },
+                    { id: 4, category: 'Clinical', title: 'Clinical Block 1', goal: 'نظري', completed: false, xp: 80 },
+                    { id: 5, category: 'Clinical', title: 'Clinical Block 2', goal: 'عملي', completed: false, xp: 80 },
+                    { id: 6, category: 'Clinical', title: 'مراجعة الكلينيكال', goal: '40 دقيقة', completed: false, xp: 40 },
+                    { id: 7, category: 'Review', title: 'ANKI (Prev)', goal: '60 دقيقة', completed: false, xp: 60 },
+                    { id: 8, category: 'Review', title: 'Clinical ANKI', goal: '30 دقيقة', completed: false, xp: 30 },
+                    { id: 9, category: 'UWorld', title: 'UW Block 1', goal: '7 أسئلة', completed: false, xp: 50 },
+                    { id: 10, category: 'UWorld', title: 'UW Block 2', goal: '7 أسئلة', completed: false, xp: 50 },
+                    { id: 11, category: 'UWorld', title: 'UW Block 3', goal: '7 أسئلة', completed: false, xp: 50 },
+                    { id: 12, category: 'UWorld', title: 'UW Block 4', goal: 'عشوائي', completed: false, xp: 50 }
+                ];
+            });
+
+            // --- حفظ البيانات تلقائياً ---
+            useEffect(() => {
+                localStorage.setItem('usmle_stats_v3', JSON.stringify(userStats));
+                localStorage.setItem('usmle_tasks_v3', JSON.stringify(dailyTasks));
+            }, [userStats, dailyTasks]);
+
+            // --- الحسابات التلقائية ---
+            const level = Math.floor(userStats.xp / 1000) + 1;
+            const progress = (userStats.xp % 1000) / 10;
+            const daysRemaining = Math.max(0, Math.ceil((targetDate - new Date()) / (1000 * 60 * 60 * 24)));
+
+            const clinicalProgress = useMemo(() => {
+                const diff = Math.floor((new Date() - startDate) / (86400000));
+                if (diff < 0) return { surgery: 0, medicine: 0 };
+                if (diff < moduleDays) return { surgery: Math.round((diff/moduleDays)*100), medicine: 0 };
+                return { surgery: 100, medicine: Math.min(100, Math.round(((diff-moduleDays)/moduleDays)*100)) };
+            }, []);
+
+            // --- ساعة الإيقاف ---
+            const [time, setTime] = useState(0);
+            const [active, setActive] = useState(false);
+            useEffect(() => {
+                let interval;
+                if (active) interval = setInterval(() => setTime(t => t + 1), 1000);
+                else clearInterval(interval);
+                return () => clearInterval(interval);
+            }, [active]);
+
+            const formatTime = (t) => {
+                const h = Math.floor(t / 3600);
+                const m = Math.floor((t % 3600) / 60);
+                const s = t % 60;
+                return `${h}:${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+            };
+
+            // --- الأفعال (Actions) ---
+            const toggleTask = (id) => {
+                setDailyTasks(prev => prev.map(task => {
+                    if (task.id === id) {
+                        const isDone = !task.completed;
+                        setUserStats(s => ({
+                            ...s,
+                            xp: isDone ? s.xp + task.xp : Math.max(0, s.xp - task.xp),
+                            totalUWDone: task.category === 'UWorld' ? (isDone ? s.totalUWDone + 7 : s.totalUWDone - 7) : s.totalUWDone
+                        }));
+                        return { ...task, completed: isDone };
+                    }
+                    return task;
+                }));
+            };
+
+            return (
+                <div className="min-h-screen pb-24 text-slate-800">
+                    <header className="bg-white border-b p-4 sticky top-0 z-10 shadow-sm flex justify-between items-center">
+                        <div>
+                            <h1 className="text-xl font-black text-blue-600">USMLE Tracker</h1>
+                            <p className="text-xs font-bold text-slate-400">مرحباً بك د. عبد الرحمن</p>
+                        </div>
+                        <div className="text-left">
+                            <span className="bg-blue-50 text-blue-600 px-3 py-1 rounded-full text-xs font-black">Lvl {level}</span>
+                            <p className="text-lg font-black text-blue-700">{daysRemaining} يوم متبقي</p>
+                        </div>
+                    </header>
+
+                    <main className="max-w-4xl mx-auto p-4 space-y-6">
+                        {/* Progress Stats */}
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="bg-orange-50 p-4 rounded-2xl border border-orange-100 font-bold">
+                                <p className="text-[10px] text-orange-600 uppercase">UWorld Done</p>
+                                <p className="text-2xl font-black text-orange-700">{userStats.totalUWDone}</p>
+                            </div>
+                            <div className="bg-emerald-50 p-4 rounded-2xl border border-emerald-100 font-bold">
+                                <p className="text-[10px] text-emerald-600 uppercase">Current XP</p>
+                                <p className="text-2xl font-black text-emerald-700">{userStats.xp}</p>
+                            </div>
+                        </div>
+
+                        {/* Stopwatch */}
+                        <div className="bg-slate-900 text-white p-6 rounded-3xl text-center shadow-xl">
+                            <p className="text-xs text-slate-400 mb-2 font-bold uppercase tracking-widest">Study Timer</p>
+                            <div className="text-6xl font-mono font-black mb-6">{formatTime(time)}</div>
+                            <div className="flex justify-center gap-4">
+                                <button onClick={() => setActive(!active)} className={`px-10 py-3 rounded-full font-black transition ${active ? 'bg-amber-500' : 'bg-emerald-500'}`}>
+                                    {active ? 'إيقاف مؤقت' : 'بدء التركيز'}
+                                </button>
+                                <button onClick={() => {setTime(0); setActive(false);}} className="bg-slate-700 px-6 py-3 rounded-full font-bold">تصفير</button>
+                            </div>
+                        </div>
+
+                        {/* Tasks */}
+                        <div className="space-y-3">
+                            <h2 className="font-black text-lg px-2">المهام اليومية</h2>
+                            {dailyTasks.map(task => (
+                                <div key={task.id} onClick={() => toggleTask(task.id)} className={`flex items-center gap-4 p-4 rounded-2xl border transition cursor-pointer ${task.completed ? 'bg-slate-100 opacity-50' : 'bg-white shadow-sm border-slate-100'}`}>
+                                    <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center ${task.completed ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-200'}`}>
+                                        {task.completed && '✓'}
+                                    </div>
+                                    <div className="flex-1">
+                                        <p className="text-[10px] font-black text-blue-500 uppercase">{task.category}</p>
+                                        <p className={`font-bold ${task.completed ? 'line-through' : ''}`}>{task.title}</p>
+                                        <p className="text-[10px] text-slate-400 font-bold">{task.goal}</p>
+                                    </div>
+                                    <div className="text-xs font-black text-slate-300">+{task.xp}</div>
+                                </div>
+                            ))}
+                        </div>
+                    </main>
+
+                    <footer className="fixed bottom-0 left-0 right-0 p-4 flex justify-center pointer-events-none">
+                        <div className="bg-white/90 backdrop-blur-md border border-slate-200 px-8 py-3 rounded-full shadow-2xl flex gap-10 pointer-events-auto">
+                            <div className="text-center">
+                                <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">إنجاز اليوم</p>
+                                <p className="font-black text-emerald-600">{dailyTasks.filter(t=>t.completed).length}/12</p>
+                            </div>
+                            <div className="text-center">
+                                <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Streak</p>
+                                <p className="font-black text-orange-600">🔥 {userStats.streak}</p>
+                            </div>
+                        </div>
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
